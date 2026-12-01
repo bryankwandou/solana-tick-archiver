@@ -13,12 +13,12 @@ const REPO = process.env.GITHUB_REPOSITORY || 'bryankwandou/solana-tick-archiver
 const LANE = (process.env.LANE || 'A').toUpperCase() === 'B' ? 'B' : 'A';
 const NEXT_LANE = LANE === 'A' ? 'B' : 'A';
 const WORKERS = Math.max(1, Math.min(8, Number(process.env.WORKERS || 4)));
-const HARD_CAP_RPS = Math.max(50, Math.min(490, Number(process.env.HARD_CAP_RPS || 488)));
-const BASE_TARGET_RPS = Math.max(50, Math.min(HARD_CAP_RPS, Number(process.env.TARGET_RPS || 474)));
+const HARD_CAP_RPS = Math.max(50, Math.min(484, Number(process.env.HARD_CAP_RPS || 480)));
+const BASE_TARGET_RPS = Math.max(50, Math.min(HARD_CAP_RPS, Number(process.env.TARGET_RPS || 468)));
 const BATCH_TARGET_RPS = Math.max(450, Math.min(BASE_TARGET_RPS, Number(process.env.BATCH_TARGET_RPS || 456)));
 const START_RPS = Math.max(20, Math.min(BASE_TARGET_RPS, Number(process.env.START_RPS || BASE_TARGET_RPS)));
 const MIN_FLOOR_RPS = Math.max(450, Math.min(BATCH_TARGET_RPS, Number(process.env.MIN_FLOOR_RPS || 452)));
-const MAX_CEIL_RPS = Math.max(BASE_TARGET_RPS, Math.min(HARD_CAP_RPS, Number(process.env.MAX_CEIL_RPS || 488)));
+const MAX_CEIL_RPS = Math.max(BASE_TARGET_RPS, Math.min(HARD_CAP_RPS, Number(process.env.MAX_CEIL_RPS || 480)));
 const RUN_MIN = Math.max(1, Math.min(345, Number(process.env.RUN_MIN || 330)));
 const HANDOFF_LEAD_SEC = Math.max(30, Number(process.env.HANDOFF_LEAD_SEC || 180));
 const ENABLE_CHAIN = process.env.ENABLE_CHAIN !== '0';
