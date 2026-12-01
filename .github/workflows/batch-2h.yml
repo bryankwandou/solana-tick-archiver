@@ -60,7 +60,7 @@ jobs:
           WORKERS: ${{ inputs.workers || '4' }}
           CONC_PER_WORKER: ${{ inputs.conc_per_worker || '12' }}
           MAX_GAP_HOURS: "19"
-          MAX_SLOTS_PER_RUN: "28000"
+          MAX_SLOTS_PER_RUN: "32000"
           OUT: data/hourly
         run: |
           rm -f .sync_ok

@@ -21,7 +21,14 @@ const u64 = (b, o) => Number(b.readBigUInt64LE(o));
 
 const TOKEN_PROGS = new Set(['TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb']);
 export const WSOL = 'So11111111111111111111111111111111111111112';
-const USD = new Set(['EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB']);
+const USD = new Set([
+  'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', // USDC
+  'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', // USDT
+  'USD1ttGY1N17NEEHLmELoaybftRBUSErhqYiQzvEmuB', // USD1
+  '2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo', // PYUSD
+  'USDSwr9ApdHk5bvJKMjzff41FfuX8bSxdKcR81vTwcA', // USDS
+  '9zNQRsGLjNKwCUU5Gq5LR8beUCPzQMVMqKAi3SSZh54u', // FDUSD
+]);
 export const PROG = {
   dlmm: 'LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo', dbc: 'dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN',
   damm2: 'cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG', damm1: 'Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB',
@@ -217,15 +224,17 @@ function extractOwnerSwap(byMint, kind) {
   }
   if (nonQuote.length === 1) {
     const tok = nonQuote[0];
-    if (usdMint && Math.abs(usdDelta) >= 10 ** usdDec && (tok.delta > 0) !== (usdDelta > 0)) {
+    const minUsd = Math.max(1, Math.floor(0.25 * (10 ** usdDec)));
+    if (usdMint && Math.abs(usdDelta) >= minUsd && (tok.delta > 0) !== (usdDelta > 0)) {
       return { kind, mintA: tok.mint, mintB: usdMint, amtA: Math.abs(tok.delta), amtB: Math.abs(usdDelta), decA: tok.dec, decB: usdDec };
     }
-    if (Math.abs(wsol) >= 10_000_000 && (tok.delta > 0) !== (wsol > 0)) {
+    if (Math.abs(wsol) >= 5_000_000 && (tok.delta > 0) !== (wsol > 0)) {
       return { kind, mintA: tok.mint, mintB: WSOL, amtA: Math.abs(tok.delta), amtB: Math.abs(wsol), decA: tok.dec, decB: 9 };
     }
     return null;
   }
-  if (nonQuote.length === 0 && usdMint && Math.abs(wsol) >= 50_000_000 && Math.abs(usdDelta) >= 10 ** usdDec && (wsol > 0) !== (usdDelta > 0)) {
+  const minUsd = Math.max(1, Math.floor(0.25 * (10 ** usdDec)));
+  if (nonQuote.length === 0 && usdMint && Math.abs(wsol) >= 25_000_000 && Math.abs(usdDelta) >= minUsd && (wsol > 0) !== (usdDelta > 0)) {
     return { kind, mintA: WSOL, mintB: usdMint, amtA: Math.abs(wsol), amtB: Math.abs(usdDelta), decA: 9, decB: usdDec };
   }
   return null;
@@ -264,12 +273,12 @@ export function decodeUniversalTx(tx) {
   if (meta.preTokenBalances) addBal(meta.preTokenBalances, -1);
   if (meta.postTokenBalances) addBal(meta.postTokenBalances, 1);
 
-  // Include signer[0]'s net native SOL delta (excluding network fee; >= 0.01 SOL filters ATA rent)
+  // Include signer[0]'s net native SOL delta (excluding network fee; >= 0.005 SOL filters ATA rent)
   const signer0 = keys[0];
   const preSol = meta.preBalances?.[0] ?? 0;
   const postSol = meta.postBalances?.[0] ?? 0;
   const nativeLamports = (postSol - preSol) + (meta.fee || 0);
-  if (Math.abs(nativeLamports) >= 10_000_000) {
+  if (Math.abs(nativeLamports) >= 5_000_000) {
     let bm = owners.get(signer0);
     if (!bm) owners.set(signer0, (bm = new Map()));
     const cur = bm.get(WSOL);
@@ -310,9 +319,48 @@ export class Registry {
     const out = {};
     for (let i = 0; i < keys.length; i += 100) {
       const chunk = keys.slice(i, i + 100);
-      const r = await fetch(this.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(15000),
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getMultipleAccounts', params: [chunk, { encoding: 'base64', commitment: 'confirmed' }] }) });
-      const j = await r.json(); if (!j.result) throw new Error(j.error?.message || 'rpc');
+      if (i > 0) await new Promise((resolve) => setTimeout(resolve, 120));
+      let j = null;
+      let lastErr = null;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        try {
+          const r = await fetch(this.rpc, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            signal: AbortSignal.timeout(15000),
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getMultipleAccounts', params: [chunk, { encoding: 'base64', commitment: 'confirmed' }] }),
+          });
+          if (r.status === 429 || r.status >= 500) {
+            lastErr = new Error(`rpc http ${r.status}`);
+            await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1) + Math.floor(Math.random() * 150)));
+            continue;
+          }
+          const parsed = await r.json();
+          if (parsed?.error) {
+            const msg = parsed.error.message || 'rpc';
+            if (parsed.error.code === -32005 || /rate limit|too many/i.test(msg)) {
+              lastErr = new Error(msg);
+              await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1) + Math.floor(Math.random() * 150)));
+              continue;
+            }
+            throw new Error(msg);
+          }
+          if (!parsed?.result?.value) {
+            lastErr = new Error('empty rpc result');
+            await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1)));
+            continue;
+          }
+          j = parsed;
+          break;
+        } catch (e) {
+          lastErr = e;
+          if (attempt < 5) {
+            await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1) + Math.floor(Math.random() * 150)));
+            continue;
+          }
+        }
+      }
+      if (!j?.result?.value) throw lastErr || new Error('rpc getMultipleAccounts failed');
       j.result.value.forEach((a, k) => { out[chunk[k]] = a ? { owner: a.owner, data: Buffer.from(a.data[0], 'base64') } : null; });
     }
     return out;

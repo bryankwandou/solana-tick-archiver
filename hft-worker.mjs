@@ -24,9 +24,11 @@ let payloads = [];
 function rebuildPayloads(list) {
   targets = list;
   payloads = list.map((t, i) => {
-    const slice = t.kind === 'pump_curve'
-      ? { offset: 8, length: 16 }
-      : { offset: 64, length: 8 };
+    const slice = t.slice
+      ? t.slice
+      : t.kind === 'pump_curve'
+        ? { offset: 8, length: 16 }
+        : { offset: 64, length: 8 };
     const body = JSON.stringify({
       jsonrpc: '2.0',
       id: i + 1,
@@ -137,31 +139,18 @@ function fireOne() {
   req.end();
 }
 
-// Strict phase-staggered per-second token-bucket pacer (spreads 4 workers cleanly to prevent micro-burst 429s)
-const phaseOffsetMs = workerId * 250;
-let tokens = 0;
-let lastTick = performance.now();
-let secWindowStart = Math.floor((lastTick + phaseOffsetMs) / 1000);
-let secDispatched = 0;
+// Debt-free staggered interval-step pacer (spreads 4 workers smoothly without micro-bursts or token clipping)
+const phaseOffsetMs = (workerId % 4) * 2.1;
+let nextFireAt = performance.now() + phaseOffsetMs;
 const pacer = setInterval(() => {
-  if (stopped) return;
+  if (stopped || targetRps <= 0) return;
   const now = performance.now();
-  const curSec = Math.floor((now + phaseOffsetMs) / 1000);
-  if (curSec !== secWindowStart) {
-    secWindowStart = curSec;
-    secDispatched = 0;
-  }
-  const hardSecCap = Math.round(targetRps);
-  if (hardSecCap <= 0 || secDispatched >= hardSecCap) {
-    lastTick = now;
-    return;
-  }
-  const dt = Math.min(40, now - lastTick);
-  lastTick = now;
-  tokens = Math.min(4.0, tokens + (targetRps * dt) / 1000);
-  while (tokens >= 1 && inFlight < maxInFlight && secDispatched < hardSecCap) {
-    tokens -= 1;
-    secDispatched++;
+  const stepMs = 1000 / targetRps;
+  if (nextFireAt < now - 40) nextFireAt = now - 40;
+  let fired = 0;
+  while (nextFireAt <= now && fired < 4 && inFlight < maxInFlight) {
+    fired++;
+    nextFireAt += stepMs;
     fireOne();
   }
 }, 5);
@@ -201,7 +190,9 @@ const reporter = setInterval(() => {
 
 parentPort.on('message', (msg) => {
   if (msg.type === 'set_rps') {
+    const prev = targetRps;
     targetRps = Math.max(0, Number(msg.rps) || 0);
+    if (prev <= 0 && targetRps > 0) nextFireAt = performance.now() + phaseOffsetMs;
   } else if (msg.type === 'set_targets' && Array.isArray(msg.targets) && msg.targets.length) {
     rebuildPayloads(msg.targets);
   } else if (msg.type === 'stop') {

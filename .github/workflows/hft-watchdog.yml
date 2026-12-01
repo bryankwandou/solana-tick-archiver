@@ -48,7 +48,7 @@ jobs:
               const d = await fetch(base + "/dispatches", {
                 method: "POST",
                 headers: { ...headers, "content-type": "application/json" },
-                body: JSON.stringify({ ref: "main", inputs: { lane: "A", target_rps: "440", start_rps: "440", run_min: "330", workers: "4" } }),
+                body: JSON.stringify({ ref: "main", inputs: { lane: "A", target_rps: "474", start_rps: "474", run_min: "330", workers: "4" } }),
               });
               console.log("Dispatched recovery hft-stream run, HTTP:", d.status);
             }
@@ -62,7 +62,7 @@ jobs:
             const lastOk = (bDone.workflow_runs || []).find((x) => x.conclusion === "success");
             const ageMin = lastOk ? (Date.now() - Date.parse(lastOk.created_at)) / 60000 : 999;
             console.log("batch-2h running:", bRunning, "lastOkAgeMin:", Math.round(ageMin));
-            if (bRunning === 0 && ageMin > 135) {
+            if (bRunning === 0 && ageMin > 95) {
               const bd = await fetch(bBase + "/dispatches", {
                 method: "POST",
                 headers: { ...headers, "content-type": "application/json" },

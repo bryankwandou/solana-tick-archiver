@@ -3,19 +3,18 @@ import { parentPort, workerData } from 'worker_threads';
 import { decodeEvent, decodeTx, decodeUniversalTx } from './decode.mjs';
 
 const { workerId, slots, rpcUrl, conc, maxRps } = workerData;
-const MAX_RPS = Math.max(1, Number(maxRps || 8)); // 4 workers x 8 = 32 RPS hard cap (keeps total <=499 RPS with hft-stream)
-let secWin = Math.floor(performance.now() / 1000);
-let secCount = 0;
+const MAX_RPS = Math.max(1, Number(maxRps || 6)); // 4 workers x 6 = 24 RPS smooth cap (keeps total <=499 RPS with hft-stream)
+const intervalMs = Math.ceil(1000 / MAX_RPS);
+let nextSlotAt = performance.now() + workerId * Math.floor(intervalMs / 4);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function waitRateSlot() {
-  while (true) {
-    const now = performance.now();
-    const s = Math.floor(now / 1000);
-    if (s !== secWin) { secWin = s; secCount = 0; }
-    if (secCount < MAX_RPS) { secCount++; return; }
-    await sleep(Math.max(10, (s + 1) * 1000 - now));
+  const now = performance.now();
+  const scheduled = Math.max(now, nextSlotAt);
+  nextSlotAt = scheduled + intervalMs;
+  if (scheduled > now) {
+    await sleep(scheduled - now);
   }
 }
 
