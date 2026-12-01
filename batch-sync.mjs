@@ -72,14 +72,18 @@ async function slotAt(first, tip, targetSec) {
 
 // Resilient MotherDuck connection: if trial expired / paused / unreachable, seamlessly
 // fall back to DIRECT-ARCHIVE mode writing Brotli ticks + candles1m straight to OUT (data/hourly).
+let mdInst = null;
 let db = null;
 if (MD) {
   try {
-    db = await (await DuckDBInstance.create(`md:?motherduck_token=${MD}`)).connect();
+    mdInst = await DuckDBInstance.create(`md:?motherduck_token=${MD}`);
+    db = await mdInst.connect();
     await db.run(`CREATE DATABASE IF NOT EXISTS solana_ticks`);
     await db.run(`CREATE TABLE IF NOT EXISTS solana_ticks.main.ticks (mint VARCHAR, ts BIGINT, p FLOAT)`);
   } catch (e) {
     db = null;
+    try { mdInst?.closeSync?.(); } catch {}
+    mdInst = null;
     log('MotherDuck unavailable (using zero-gap direct Brotli archive mode):', String(e.message || e).slice(0, 220));
     if (!OUT && BENCH_MINUTES === 0) throw e;
   }
@@ -116,6 +120,7 @@ const tipTime = await timeAt(tip);
 log(`RPC retention: slot ${first} (${new Date(firstTime * 1000).toISOString()}) -> tip ${tip} (${new Date(tipTime * 1000).toISOString()}) | seed SOL/USD=${seedSolUsd.toFixed(2)} | md=${db ? 'online' : 'direct-fallback'}`);
 
 let targetRanges = []; // [[startSlot, endSlot], ...]
+const targetMsWindows = [];
 let windowStartMs = 0;
 let windowEndMs = 0;
 
@@ -162,6 +167,7 @@ if (BENCH_MINUTES > 0) {
     const s1 = Math.min(tip, (await slotAt(first, tip, (bClamped + 1) * 60)) + 2);
     if (s1 >= s0) {
       targetRanges.push([s0, s1]);
+      targetMsWindows.push([a * 60000, (bClamped + 1) * 60000]);
       queuedSlots += (s1 - s0 + 1);
       log(`  gap ${new Date(a * 60000).toISOString().slice(0, 16)} (+${bClamped - a + 1} min) -> slots ${s0}..${s1} (${s1 - s0 + 1} slots, cumulative=${queuedSlots})`);
     }
@@ -268,6 +274,7 @@ if (!allSlots.length) {
   for (let i = 0; i < collected.length; i++) {
     const [trade, ts] = collected[i];
     if (BENCH_MINUTES > 0 && (ts < windowStartMs || ts >= windowEndMs)) continue;
+    if (BENCH_MINUTES === 0 && targetMsWindows.length && !targetMsWindows.some(([lo, hi]) => ts >= lo && ts < hi)) continue;
     candles.add(reg, trade, ts);
   }
   const ticks = candles.takeTicks();
@@ -416,6 +423,9 @@ if (db) {
     FROM solana_ticks.main.ticks WHERE p > 0 GROUP BY mint, (ts // 3600000)
   `);
 }
+fs.writeFileSync('.sync_ok', '1');
 log(`Done in ${((Date.now() - tStart) / 1000).toFixed(1)}s total`);
+try { db?.closeSync?.(); } catch {}
+try { mdInst?.closeSync?.(); } catch {}
 process.exit(0);
 

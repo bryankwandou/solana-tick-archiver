@@ -62,7 +62,17 @@ jobs:
           MAX_GAP_HOURS: "19"
           MAX_SLOTS_PER_RUN: "28000"
           OUT: data/hourly
-        run: node batch-sync.mjs
+        run: |
+          rm -f .sync_ok
+          set +e
+          node batch-sync.mjs
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ] && [ -f .sync_ok ]; then
+            echo "batch-sync completed cleanly (.sync_ok present); ignoring native DuckDB teardown exit ($rc)."
+            exit 0
+          fi
+          exit "$rc"
       - name: Export complete hours (ticks + candles1m) and push
         if: ${{ inputs.bench_minutes == '' || inputs.bench_minutes == '0' }}
         env:
