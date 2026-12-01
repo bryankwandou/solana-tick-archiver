@@ -139,23 +139,23 @@ function fireOne() {
   req.end();
 }
 
-// Debt-free staggered interval-step pacer (spreads 4 workers smoothly without micro-bursts or token clipping)
+// Single-clock 1ms leaky-bucket pacer (eliminates multi-thread burst collisions against 500 RPS ceiling)
 const phaseOffsetMs = (workerId % 4) * 2.1;
 let nextFireAt = performance.now() + phaseOffsetMs;
 const pacer = setInterval(() => {
   if (stopped || targetRps <= 0) return;
   const now = performance.now();
   const stepMs = 1000 / targetRps;
-  if (nextFireAt < now - 40) nextFireAt = now - 40;
+  if (nextFireAt < now - 10) nextFireAt = now - 10;
   let fired = 0;
-  while (nextFireAt <= now && fired < 4 && inFlight < maxInFlight) {
+  while (nextFireAt <= now && fired < 2 && inFlight < maxInFlight) {
     fired++;
     nextFireAt += stepMs;
     fireOne();
   }
-}, 5);
+}, 1);
 
-// Flush telemetry snapshot to coordinator every 1s for smooth 10s RPS aggregation
+// Flush telemetry snapshot to coordinator every 250ms (eliminates 9-vs-10 flush sawtooth in 10s logs)
 const reporter = setInterval(() => {
   const lats = latencies;
   latencies = [];
@@ -186,7 +186,7 @@ const reporter = setInterval(() => {
   err = 0;
   swaps = 0;
   bytesIn = 0;
-}, 1000);
+}, 250);
 
 parentPort.on('message', (msg) => {
   if (msg.type === 'set_rps') {

@@ -12,7 +12,7 @@ const GH_TOKEN = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '';
 const REPO = process.env.GITHUB_REPOSITORY || 'bryankwandou/solana-tick-archiver';
 const LANE = (process.env.LANE || 'A').toUpperCase() === 'B' ? 'B' : 'A';
 const NEXT_LANE = LANE === 'A' ? 'B' : 'A';
-const WORKERS = Math.max(1, Math.min(8, Number(process.env.WORKERS || 4)));
+const WORKERS = Math.max(1, Math.min(8, Number(process.env.WORKERS || 1)));
 const HARD_CAP_RPS = Math.max(50, Math.min(484, Number(process.env.HARD_CAP_RPS || 480)));
 const BASE_TARGET_RPS = Math.max(50, Math.min(HARD_CAP_RPS, Number(process.env.TARGET_RPS || 468)));
 const BATCH_TARGET_RPS = Math.max(450, Math.min(BASE_TARGET_RPS, Number(process.env.BATCH_TARGET_RPS || 456)));
@@ -310,7 +310,7 @@ for (let w = 0; w < WORKERS; w++) {
       rpcHost: parsedUrl.hostname,
       rpcPath: parsedUrl.pathname + parsedUrl.search,
       initialRps: Math.floor(currentTotalRps / WORKERS) + (w < (currentTotalRps % WORKERS) ? 1 : 0),
-      maxInFlight: 96,
+      maxInFlight: Math.max(96, Math.ceil(256 / WORKERS)),
       targets: wTargets,
     },
   });

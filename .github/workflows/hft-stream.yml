@@ -24,7 +24,7 @@ on:
       workers:
         description: "Parallel worker threads"
         required: false
-        default: "4"
+        default: "1"
 
 concurrency:
   group: hft-stream-${{ inputs.lane || 'A' }}
@@ -56,7 +56,7 @@ jobs:
           MIN_FLOOR_RPS: "452"
           MAX_CEIL_RPS: "480"
           RUN_MIN: ${{ inputs.run_min || '330' }}
-          WORKERS: ${{ inputs.workers || '4' }}
+          WORKERS: ${{ inputs.workers || '1' }}
           STOP_AT_ISO: "2026-12-16T09:50:00Z"
         run: node hft-stream.mjs
 
