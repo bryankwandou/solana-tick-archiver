@@ -151,14 +151,14 @@ const pacer = setInterval(() => {
     secWindowStart = curSec;
     secDispatched = 0;
   }
-  const hardSecCap = Math.floor(targetRps);
+  const hardSecCap = Math.round(targetRps);
   if (hardSecCap <= 0 || secDispatched >= hardSecCap) {
     lastTick = now;
     return;
   }
   const dt = Math.min(40, now - lastTick);
   lastTick = now;
-  tokens = Math.min(1.0, tokens + (targetRps * dt) / 1000);
+  tokens = Math.min(4.0, tokens + (targetRps * dt) / 1000);
   while (tokens >= 1 && inFlight < maxInFlight && secDispatched < hardSecCap) {
     tokens -= 1;
     secDispatched++;

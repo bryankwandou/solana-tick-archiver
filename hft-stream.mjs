@@ -13,11 +13,11 @@ const REPO = process.env.GITHUB_REPOSITORY || 'bryankwandou/solana-tick-archiver
 const LANE = (process.env.LANE || 'A').toUpperCase() === 'B' ? 'B' : 'A';
 const NEXT_LANE = LANE === 'A' ? 'B' : 'A';
 const WORKERS = Math.max(1, Math.min(8, Number(process.env.WORKERS || 4)));
-const HARD_CAP_RPS = Math.max(50, Math.min(450, Number(process.env.HARD_CAP_RPS || 432)));
-const BASE_TARGET_RPS = Math.max(50, Math.min(HARD_CAP_RPS, Number(process.env.TARGET_RPS || 420)));
+const HARD_CAP_RPS = Math.max(50, Math.min(476, Number(process.env.HARD_CAP_RPS || 468)));
+const BASE_TARGET_RPS = Math.max(50, Math.min(HARD_CAP_RPS, Number(process.env.TARGET_RPS || 440)));
 const START_RPS = Math.max(50, Math.min(BASE_TARGET_RPS, Number(process.env.START_RPS || BASE_TARGET_RPS)));
-const MIN_FLOOR_RPS = Math.max(50, Math.min(BASE_TARGET_RPS, Number(process.env.MIN_FLOOR_RPS || 320)));
-const MAX_CEIL_RPS = Math.max(BASE_TARGET_RPS, Math.min(HARD_CAP_RPS, Number(process.env.MAX_CEIL_RPS || 432)));
+const MIN_FLOOR_RPS = Math.max(50, Math.min(BASE_TARGET_RPS, Number(process.env.MIN_FLOOR_RPS || 408)));
+const MAX_CEIL_RPS = Math.max(BASE_TARGET_RPS, Math.min(HARD_CAP_RPS, Number(process.env.MAX_CEIL_RPS || 468)));
 const RUN_MIN = Math.max(1, Math.min(345, Number(process.env.RUN_MIN || 330)));
 const HANDOFF_LEAD_SEC = Math.max(30, Number(process.env.HANDOFF_LEAD_SEC || 180));
 const ENABLE_CHAIN = process.env.ENABLE_CHAIN !== '0';
@@ -271,7 +271,7 @@ for (let w = 0; w < WORKERS; w++) {
       workerId: w,
       rpcHost: parsedUrl.hostname,
       rpcPath: parsedUrl.pathname + parsedUrl.search,
-      initialRps: currentTotalRps / WORKERS,
+      initialRps: Math.floor(currentTotalRps / WORKERS) + (w < (currentTotalRps % WORKERS) ? 1 : 0),
       maxInFlight: 96,
       targets: wTargets,
     },
@@ -299,8 +299,9 @@ for (let w = 0; w < WORKERS; w++) {
 
 function broadcastRps(newTotal) {
   currentTotalRps = newTotal;
-  const perWorker = newTotal / WORKERS;
-  for (const w of workers) w.postMessage({ type: 'set_rps', rps: perWorker });
+  const base = Math.floor(newTotal / WORKERS);
+  const rem = newTotal % WORKERS;
+  workers.forEach((w, i) => w.postMessage({ type: 'set_rps', rps: base + (i < rem ? 1 : 0) }));
 }
 
 let handoffDispatched = false;
@@ -366,21 +367,26 @@ setInterval(async () => {
       log(`Solo lane confirmed (active=${active}); ramping ${currentTotalRps} -> ${BASE_TARGET_RPS} RPS`);
       broadcastRps(BASE_TARGET_RPS);
     }
-  } else if (win.r429 > 3) {
-    // Adaptive AIMD rate control: back off down to MIN_FLOOR_RPS (320) to keep 429 saturation near zero
+  } else if (win.r429 > 5) {
+    // Adaptive AIMD rate control: back off gently to MIN_FLOOR_RPS (408) so observed throughput stays >=400 and <499
     calmWindows = 0;
-    const stepped = Math.max(MIN_FLOOR_RPS, currentTotalRps - 16);
+    const stepped = Math.max(MIN_FLOOR_RPS, currentTotalRps - 8);
     if (stepped !== currentTotalRps) {
       log(`Adaptive backoff: ${currentTotalRps} -> ${stepped} RPS (r429=${win.r429})`);
       broadcastRps(stepped);
     }
   } else if (win.r429 === 0) {
     calmWindows++;
-    if (calmWindows >= 4 && currentTotalRps < BASE_TARGET_RPS) {
+    if (calmWindows >= 2 && currentTotalRps < BASE_TARGET_RPS) {
       calmWindows = 0;
-      const raised = Math.min(BASE_TARGET_RPS, currentTotalRps + 4);
+      const raised = Math.min(BASE_TARGET_RPS, currentTotalRps + 6);
       log(`Adaptive recovery: ${currentTotalRps} -> ${raised} RPS`);
       broadcastRps(raised);
+    } else if (calmWindows >= 2 && rps < 405 && currentTotalRps < MAX_CEIL_RPS) {
+      calmWindows = 0;
+      const nudged = Math.min(MAX_CEIL_RPS, currentTotalRps + 6);
+      log(`Floor boost: observed ${rps.toFixed(1)} RPS -> target ${nudged} RPS`);
+      broadcastRps(nudged);
     }
   }
 
@@ -403,11 +409,11 @@ setInterval(async () => {
   const maxRunSec = RUN_MIN * 60;
 
   // Coordinated zero-spike handoff: drop current lane to half BEFORE dispatching next lane at half RPS
-  // so combined traffic stays well below 499 RPS with zero 429 spikes.
+  // so combined traffic stays well below 499 RPS while remaining >=400 RPS.
   if (ENABLE_CHAIN && !handoffDispatched && runElapsedSec >= maxRunSec - HANDOFF_LEAD_SEC) {
     if (!Number.isFinite(STOP_AT_MS) || now + 300_000 < STOP_AT_MS) {
       handoffDispatched = true;
-      const halfRps = Math.max(120, Math.floor(Math.min(BASE_TARGET_RPS, currentTotalRps) / 2));
+      const halfRps = Math.max(204, Math.floor(Math.min(BASE_TARGET_RPS, currentTotalRps) / 2));
       log(`Preparing zero-spike handoff: halving lane=${LANE} to ${halfRps} RPS before starting lane=${NEXT_LANE}`);
       broadcastRps(halfRps);
       await dispatchNextLane(halfRps).catch((e) => log('dispatch error:', e.message));
