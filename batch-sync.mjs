@@ -286,7 +286,6 @@ if (!allSlots.length) {
     const benchDir = 'bench-out';
     fs.mkdirSync(benchDir, { recursive: true });
     const dict = new MintDict(path.join(benchDir, 'mints.txt'));
-    const cdict = new MintDict(path.join(benchDir, 'mints-1m.txt'));
     const tEnc0 = Date.now();
     const tickBuf = encodeTicksV2(ticks.map((r) => ({ ...r })), dict);
     const cm = new Map();
@@ -303,7 +302,7 @@ if (!allSlots.length) {
       }
     }
     const candleRows = [...cm.values()];
-    const candleBuf = encodeCandlesV2(candleRows, cdict);
+    const candleBuf = encodeCandlesV2(candleRows, dict);
     const encSec = (Date.now() - tEnc0) / 1000;
 
     // 2. Compare directly against MotherDuck (Jenis 1: archive.yml) for the EXACT same time window
@@ -367,7 +366,6 @@ if (!allSlots.length) {
       // Direct Brotli export per complete UTC hour into OUT (data/hourly) so zero hours are ever lost
       fs.mkdirSync(OUT, { recursive: true });
       const dict = new MintDict(path.join(OUT, 'mints.txt'));
-      const cdict = new MintDict(path.join(OUT, 'mints-1m.txt'));
       const byHour = new Map();
       const maxCompleteHour = Math.floor((tipTime - 60) / 3600) * 3600000;
       for (const r of ticks) {
@@ -393,7 +391,7 @@ if (!allSlots.length) {
           else { if (t.p > c.h) c.h = t.p; if (t.p < c.l) c.l = t.p; c.c = t.p; c.n++; }
         }
         const crow = [...cm.values()];
-        const zc = encodeCandlesV2(crow, cdict);
+        const zc = encodeCandlesV2(crow, dict);
         fs.writeFileSync(path.join(OUT, `candles1m-${hName}.v2.br`), zc);
         sum.push([hName, hRows.length, z.length, zc.length]);
         log(`Direct archived ${hName}: ticks=${hRows.length} (${(z.length / 1e6).toFixed(2)} MB), candles1m=${crow.length} (${(zc.length / 1e6).toFixed(2)} MB)`);

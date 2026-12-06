@@ -13,7 +13,7 @@ const H = 3600000;
 const LAG = Number(env.LAG_H || 0) * H;
 const now = LAG ? Math.floor((Date.now() - LAG) / H) * H : Date.now();
 const from = env.FROM_TS ? Math.floor(Number(env.FROM_TS) / H) * H : Math.floor((now - Number(env.FROM_H || 20) * H) / H) * H;
-const dict = new MintDict(path.join(OUT, 'mints.txt')), cdict = new MintDict(path.join(OUT, 'mints-1m.txt'));
+const dict = new MintDict(path.join(OUT, 'mints.txt'));
 const sp = path.join(OUT, 'summary.csv');
 const existingTicks = new Map();
 if (fs.existsSync(sp)) {
@@ -63,7 +63,7 @@ for (let h = from; h < now; h += H) {
   for (const t of rows) { const k = t.mint + ' ' + Math.floor(t.ts / 60000); let c = cm.get(k);
     if (!c) cm.set(k, { mint: t.mint, minute: Math.floor(t.ts / 60000), o: t.p, h: t.p, l: t.p, c: t.p, v: 0, n: 1 });
     else { c.h = Math.max(c.h, t.p); c.l = Math.min(c.l, t.p); c.c = t.p; c.n++; } }
-  const crow = [...cm.values()]; const zc = encodeCandlesV2(crow, cdict); fs.writeFileSync(path.join(OUT, `candles1m-${name}.v2.br`), zc);
+  const crow = [...cm.values()]; const zc = encodeCandlesV2(crow, dict); fs.writeFileSync(path.join(OUT, `candles1m-${name}.v2.br`), zc);
   tTicks += rows.length; tBytes += z.length; cRows += crow.length; cBytes += zc.length;
   sum.push([name, rows.length, z.length, zc.length]);
   console.log(name, 'ticks', rows.length, 'tick file', (z.length / 1e6).toFixed(2), 'MB', '1m candles', crow.length, (zc.length / 1e6).toFixed(2), 'MB');

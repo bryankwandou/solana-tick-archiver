@@ -83,6 +83,7 @@ jobs:
         run: |
           mkdir -p data/hourly
           node export-db.mjs || echo "export-db skipped (MotherDuck unavailable; direct Brotli archive active)"
+          rm -f data/hourly/mints-1m.txt
           cp decode.mjs data/decode.mjs
           cd data
           git config user.name "tick-archiver"
